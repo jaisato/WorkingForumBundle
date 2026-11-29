@@ -85,7 +85,18 @@ class AuthorizationGuard implements AuthorizationGuardInterface
             return true;
         }
 
-        $userRoles = (is_object($this->user)) ? $this->user->getRoles() : [];
+        // A subforum with allowed roles is for users who hold one of them, and
+        // a visitor who is not logged in holds none. The fallback below gives
+        // ROLE_USER to a logged-in user whose getRoles() comes back empty;
+        // reached with no user at all it gave ROLE_USER to every anonymous
+        // visitor too, so with allow_anonymous_read a subforum restricted to
+        // ROLE_USER (members only) was readable by anyone.
+        if (!is_object($this->user)) {
+            $this->setErrorMessage('restricted_access');
+            return false;
+        }
+
+        $userRoles = $this->user->getRoles();
         if (!count($userRoles) || trim($userRoles[0]) === '') // CASE OF USER HAS NO ROLE, FALLBACK
         {
             $userRoles = ['ROLE_USER'];
