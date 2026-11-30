@@ -2,31 +2,40 @@
 
 namespace Yosimitso\WorkingForumBundle\Tests\Security;
 
-use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorage;
-use Symfony\Component\Security\Core\Authorization\AuthorizationChecker;
-use Symfony\Component\Security\Core\Security;
+use Doctrine\Common\Collections\ArrayCollection;
+use PHPUnit\Framework\TestCase;
+use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
+use Symfony\Component\Security\Core\Authentication\Token\TokenInterface;
+use Symfony\Component\Security\Core\Authorization\AuthorizationCheckerInterface;
 use Symfony\Component\Security\Core\User\UserInterface;
 use Yosimitso\WorkingForumBundle\Entity\Forum;
 use Yosimitso\WorkingForumBundle\Entity\Subforum;
 use Yosimitso\WorkingForumBundle\Entity\User;
-use PHPUnit\Framework\TestCase;
 use Yosimitso\WorkingForumBundle\Security\AuthorizationGuard;
 
+/**
+ * Who may read a subforum: the anonymous-read setting, bans and the
+ * subforum's allowed roles.
+ *
+ * The guard reads the token the way the application's firewall leaves it: a
+ * security user (Symfony's UserInterface, with the roles) whose user() method
+ * returns the forum's user (with the ban). These tests used to hand it an
+ * object that was not a token at all, which PHPUnit refuses to return from
+ * getToken(): every one of them stopped on that warning before asserting
+ * anything, and the directory was not in the suite either.
+ */
 class AuthorizationGuardTest extends TestCase
 {
-    private function getTestedClass(TokenStorage $tokenStorage, $allowAnonymousToRead)
+    private function getTestedClass(TokenStorageInterface $tokenStorage, bool $allowAnonymousToRead): AuthorizationGuard
     {
-
-        $authorizationChecker = $this->getMockBuilder(AuthorizationChecker::class)->disableOriginalConstructor()->getMock();
-
         return new AuthorizationGuard(
-            $authorizationChecker,
+            $this->createMock(AuthorizationCheckerInterface::class),
             $tokenStorage,
             $allowAnonymousToRead
         );
     }
 
-    private function getMockPublicSubforum()
+    private function getMockPublicSubforum(): Subforum
     {
         $forum = (new Forum())
                 ->setName('forumName');
@@ -36,130 +45,98 @@ class AuthorizationGuardTest extends TestCase
             ;
     }
 
-    private function getMockRestrictedSubforum()
+    private function getMockRestrictedSubforum(array $allowedRoles = ['ROLE_MODERATOR', 'ROLE_ADMIN', 'ROLE_SUPERADMIN']): Subforum
     {
-        $forum = (new Forum())
-            ->setName('forumName');
-        return (new Subforum())
-            ->setName('subforumName')
-            ->setForum($forum)
-            ->setAllowedRoles(['ROLE_MODERATOR', 'ROLE_ADMIN', 'ROLE_SUPERADMIN'])
-            ;
+        return $this->getMockPublicSubforum()->setAllowedRoles($allowedRoles);
     }
 
-    private function getMockClassicUser($banned = false)
+    /**
+     * A logged-in user with these roles.
+     *
+     * @param list<string> $roles
+     */
+    private function getMockUser(array $roles, bool $banned = false): TokenStorageInterface
     {
-        $tokenStorage = $this->createMock(TokenStorage::class);
-
-        $user =  $this->getMockBuilder(User::class)
-                    ->onlyMethods(['isBanned'])
-                    ->addMethods(['getRoles'])
-                    ->getMock();
-
-        $user->method('getRoles')->willReturn(['ROLE_USER']);
-        $user->method('isBanned')->willReturn($banned);
-
-        $tokenStorage = $this->createMock(TokenStorage::class);
-
-        $class = new class($user)
-        {
-            private $user;
-            public function __construct($user)
-            {
-                $this->user = $user;
-            }
-
-            function getUser()
-            {
-                return $this->user;
-            }
-        };
-
-        $tokenStorage->method('getToken')->willReturn($class);
-
-        return $tokenStorage;
-    }
-
-    private function getMockModeratorUser()
-    {
-        $tokenStorage = $this->createMock(TokenStorage::class);
-
-        $user =  $this->getMockBuilder(User::class)
+        $forumUser = $this->getMockBuilder(User::class)
             ->onlyMethods(['isBanned'])
-            ->addMethods(['getRoles'])
-            ->getMock();
+            ->getMockForAbstractClass();
+        $forumUser->method('isBanned')->willReturn($banned);
 
-        $user->method('getRoles')->willReturn(['ROLE_MODERATOR']);
-        $user->method('isBanned')->willReturn(false);
-
-        $tokenStorage = $this->createMock(TokenStorage::class);
-
-        $class = new class($user)
+        // getPassword(), getSalt() and getUsername() are what UserInterface
+        // asked for before Symfony 6; they cost nothing on the versions that
+        // dropped them.
+        $securityUser = new class($roles, $forumUser) implements UserInterface
         {
-            private $user;
-            public function __construct($user)
+            private $roles;
+            private $forumUser;
+
+            public function __construct(array $roles, $forumUser)
             {
-                $this->user = $user;
+                $this->roles = $roles;
+                $this->forumUser = $forumUser;
             }
 
-            function getUser()
+            public function getRoles(): array
             {
-                return $this->user;
-            }
-        };
-
-        $tokenStorage->method('getToken')->willReturn($class);
-
-        return $tokenStorage;
-    }
-
-    private function getMockAdminUser()
-    {
-        $tokenStorage = $this->createMock(TokenStorage::class);
-
-        $user =  $this->getMockBuilder(User::class)
-            ->onlyMethods(['isBanned'])
-            ->addMethods(['getRoles'])
-            ->getMock();
-
-        $user->method('getRoles')->willReturn(['ROLE_ADMIN']);
-        $user->method('isBanned')->willReturn(false);
-
-        $tokenStorage = $this->createMock(TokenStorage::class);
-
-        $class = new class($user)
-        {
-            private $user;
-            public function __construct($user)
-            {
-                $this->user = $user;
+                return $this->roles;
             }
 
-            function getUser()
-            {
-                return $this->user;
-            }
-        };
-
-        $tokenStorage->method('getToken')->willReturn($class);
-
-        return $tokenStorage;
-    }
-
-
-    private function getMockAnonymousUser()
-    {
-        $tokenStorage = $this->createMock(TokenStorage::class);
-
-        $class = new class()
-        {
-            function getUser()
+            public function getPassword(): ?string
             {
                 return null;
             }
+
+            public function getSalt(): ?string
+            {
+                return null;
+            }
+
+            public function eraseCredentials(): void
+            {
+            }
+
+            public function getUsername(): string
+            {
+                return 'user';
+            }
+
+            public function getUserIdentifier(): string
+            {
+                return 'user';
+            }
+
+            public function user()
+            {
+                return $this->forumUser;
+            }
         };
 
-        $tokenStorage->method('getToken')->willReturn($class);
+        $token = $this->createMock(TokenInterface::class);
+        $token->method('getUser')->willReturn($securityUser);
+
+        $tokenStorage = $this->createMock(TokenStorageInterface::class);
+        $tokenStorage->method('getToken')->willReturn($token);
+
+        return $tokenStorage;
+    }
+
+    private function getMockClassicUser(bool $banned = false): TokenStorageInterface
+    {
+        return $this->getMockUser(['ROLE_USER'], $banned);
+    }
+
+    private function getMockAdminUser(): TokenStorageInterface
+    {
+        return $this->getMockUser(['ROLE_ADMIN']);
+    }
+
+    /**
+     * Nobody logged in: the firewall leaves no token.
+     */
+    private function getMockAnonymousUser(): TokenStorageInterface
+    {
+        $tokenStorage = $this->createMock(TokenStorageInterface::class);
+        $tokenStorage->method('getToken')->willReturn(null);
 
         return $tokenStorage;
     }
@@ -176,6 +153,7 @@ class AuthorizationGuardTest extends TestCase
         $user = $this->getMockAnonymousUser();
         $testedClass = $this->getTestedClass($user, false);
         $this->assertFalse($testedClass->hasSubforumAccess($this->getMockPublicSubforum())); // ACCORDING TO SETTINGS, ANONYMOUS USERS SHOULDN'T BE ALLOWED TO READ
+        $this->assertSame('message.error.must_be_logged', $testedClass->getErrorMessage());
 
         $user = $this->getMockClassicUser();
         $testedClass = $this->getTestedClass($user, false);
@@ -187,6 +165,7 @@ class AuthorizationGuardTest extends TestCase
         $user = $this->getMockClassicUser(true); // BANNED
         $testedClass = $this->getTestedClass($user, false);
         $this->assertFalse($testedClass->hasSubforumAccess($this->getMockPublicSubforum()));
+        $this->assertSame('message.error.banned', $testedClass->getErrorMessage());
     }
 
     public function testRestrictedSubforum()
@@ -198,13 +177,55 @@ class AuthorizationGuardTest extends TestCase
         $user = $this->getMockClassicUser(false); // CLASSIC USER
         $testedClass = $this->getTestedClass($user, false);
         $this->assertFalse($testedClass->hasSubforumAccess($this->getMockRestrictedSubforum()));
+        $this->assertSame('message.error.restricted_access', $testedClass->getErrorMessage());
 
         $user = $this->getMockClassicUser(true); // BANNED USER
         $testedClass = $this->getTestedClass($user, false);
         $this->assertFalse($testedClass->hasSubforumAccess($this->getMockRestrictedSubforum()));
 
-        $admin = $this->getMockAdminUser(); // MODERATOR
+        $admin = $this->getMockAdminUser(); // ADMIN
         $testedClass = $this->getTestedClass($admin, false);
         $this->assertTrue($testedClass->hasSubforumAccess($this->getMockRestrictedSubforum()));
+    }
+
+    /**
+     * Anonymous reading opens the forum, not the subforums kept for members:
+     * a visitor who is not logged in has no role, ROLE_USER included. The
+     * fallback for users without roles used to give them ROLE_USER, so a
+     * subforum allowed to ROLE_USER was readable by anyone once anonymous
+     * reading was on.
+     */
+    public function testAMembersOnlySubforumIsClosedToAnonymousReaders()
+    {
+        $membersOnly = $this->getMockRestrictedSubforum(['ROLE_USER']);
+
+        $testedClass = $this->getTestedClass($this->getMockAnonymousUser(), true);
+        $this->assertFalse($testedClass->hasSubforumAccess($membersOnly));
+        $this->assertSame('message.error.restricted_access', $testedClass->getErrorMessage());
+        $this->assertSame([], $testedClass->hasSubforumAccessList([$membersOnly]));
+
+        $testedClass = $this->getTestedClass($this->getMockClassicUser(), true);
+        $this->assertTrue($testedClass->hasSubforumAccess($membersOnly));
+
+        // A logged-in user whose provider returns no role still falls back to ROLE_USER.
+        $testedClass = $this->getTestedClass($this->getMockUser([]), true);
+        $this->assertTrue($testedClass->hasSubforumAccess($membersOnly));
+    }
+
+    public function testFilterForumAccessRemovesTheSubforumsAnAnonymousReaderCannotSee()
+    {
+        $forum = (new Forum())->setName('forumName');
+        $public = (new Subforum())->setName('public')->setForum($forum);
+        $membersOnly = (new Subforum())->setName('members')->setForum($forum)->setAllowedRoles(['ROLE_USER']);
+
+        // As Doctrine hands it over from findAll(): a collection, which
+        // removeSubForum() needs (Forum itself starts without one).
+        $subforums = new \ReflectionProperty(Forum::class, 'subForum');
+        $subforums->setAccessible(true);
+        $subforums->setValue($forum, new ArrayCollection([$public, $membersOnly]));
+
+        $this->getTestedClass($this->getMockAnonymousUser(), true)->filterForumAccess([$forum]);
+
+        $this->assertSame([$public], array_values($forum->getSubforum()->toArray()));
     }
 }
