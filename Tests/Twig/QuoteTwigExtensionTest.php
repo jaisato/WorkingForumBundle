@@ -57,6 +57,59 @@ class QuoteTwigExtensionTest extends TestCase
         $this->assertSame('look: ', $quoted);
     }
 
+    /**
+     * The same post reached the long way round: a post the reader can open
+     * that quotes it. The check is made at every level, not only the first.
+     */
+    public function testARestrictedPostIsNotShownThroughAReadablePostThatQuotesIt()
+    {
+        $this->post(7, 'mod', 'moderators only', $this->restricted);
+        $this->post(8, 'alice', 'look at this [quote=7]', $this->public);
+
+        $quoted = $this->extension()->quote('[quote=8]');
+
+        $this->assertStringContainsString('look at this', $quoted);
+        $this->assertStringNotContainsString('moderators only', $quoted);
+        $this->assertStringNotContainsString('mod has written', $quoted);
+    }
+
+    public function testAPostWhoseThreadHasNoSubforumIsNotQuoted()
+    {
+        $user = $this->getMockBuilder(User::class)->onlyMethods(['getUsername'])->getMock();
+        $this->posts[9] = (new Post($user, new Thread()))->setContent('nowhere');
+
+        $this->assertSame('', $this->extension()->quote('[quote=9]'));
+    }
+
+    /** An id nobody has, also one too big for an integer: nothing is shown. */
+    public function testAnIdThatDoesNotExistShowsNothing()
+    {
+        $this->assertSame('a  b', $this->extension()->quote('a [quote=999] b'));
+        $this->assertSame('', $this->extension()->quote('[quote=99999999999999999999999999999]'));
+    }
+
+    /**
+     * Only digits make a quote. Anything else is not looked up and stays in
+     * the post as the text it is.
+     *
+     * @dataProvider tagsThatAreNotAQuote
+     */
+    public function testATagWithoutAPlainNumberIsLeftAsText(string $tag)
+    {
+        $this->post(1, 'alice', 'first line', $this->public);
+
+        $this->assertSame('a ' . $tag . ' b', $this->extension()->quote('a ' . $tag . ' b'));
+        $this->assertSame(0, $this->lookups);
+    }
+
+    public function tagsThatAreNotAQuote(): array
+    {
+        return [
+            ['[quote=abc]'], ['[quote=-1]'], ['[quote=1.5]'], ['[quote=1e3]'], ['[quote=0x1]'],
+            ['[quote= 1]'], ['[quote=]'], ['[quote=1 OR 1=1]'], ['[QUOTE=1]'], ['[quote=١]'],
+        ];
+    }
+
     public function testAModeratedPostIsNotQuoted()
     {
         $this->post(3, 'bob', 'rude words', $this->public)->setModerateReason('spam');
@@ -110,6 +163,22 @@ class QuoteTwigExtensionTest extends TestCase
         $this->extension()->quote(str_repeat('[quote=40]', 500));
 
         $this->assertLessThanOrEqual(QuoteTwigExtension::MAX_QUOTES, $this->lookups);
+    }
+
+    /** The bound also holds when every tag quotes a different post. */
+    public function testOnlyTheFirstQuotesOfAPostAreShown()
+    {
+        $tags = '';
+        for ($id = 100; $id < 100 + QuoteTwigExtension::MAX_QUOTES + 10; ++$id) {
+            $this->post($id, 'user' . $id, 'post ' . $id, $this->public);
+            $tags .= '[quote=' . $id . ']';
+        }
+
+        $quoted = $this->extension()->quote($tags);
+
+        $this->assertSame(QuoteTwigExtension::MAX_QUOTES, substr_count($quoted, 'has written'));
+        $this->assertSame(QuoteTwigExtension::MAX_QUOTES, $this->lookups);
+        $this->assertStringNotContainsString('[quote=', $quoted);
     }
 
     /**
