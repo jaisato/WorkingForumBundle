@@ -7,6 +7,7 @@ use Symfony\Contracts\Translation\TranslatorInterface;
 use Twig\Extension\AbstractExtension;
 use Twig\TwigFilter;
 use Yosimitso\WorkingForumBundle\Entity\Post;
+use Yosimitso\WorkingForumBundle\Entity\Subforum;
 use Yosimitso\WorkingForumBundle\Security\AuthorizationGuardInterface;
 
 /**
@@ -78,25 +79,29 @@ class QuoteTwigExtension extends AbstractExtension
     }
 
     /**
-     * @param string $text
+     * @param string        $text
+     * @param Subforum|null $audience when the text is rendered for readers
+     *                                other than the current user (the email to
+     *                                a thread's subscribers), the subforum of
+     *                                that thread; see isReadable()
      *
      * @return mixed
      */
-    public function quote($text)
+    public function quote($text, ?Subforum $audience = null)
     {
         $budget = self::MAX_QUOTES;
 
-        return $this->expand((string) $text, [], $budget);
+        return $this->expand((string) $text, [], $budget, $audience);
     }
 
     /**
      * @param int[] $ancestors ids of the quotes being expanded around this text
      * @param int   $budget    quotes still allowed for the whole post
      */
-    private function expand(string $text, array $ancestors, int &$budget): string
+    private function expand(string $text, array $ancestors, int &$budget, ?Subforum $audience): string
     {
         $expanded = preg_replace_callback('#\[quote=([0-9]+)\]#',
-            function ($listQuote) use ($ancestors, &$budget) {
+            function ($listQuote) use ($ancestors, &$budget, $audience) {
                 $id = (int) $listQuote[1];
 
                 // A quote inside itself (directly or through other posts) and
@@ -113,7 +118,7 @@ class QuoteTwigExtension extends AbstractExtension
                     ->find($id)
                 ;
 
-                if (is_null($post) || !empty($post->getModerateReason()) || !$this->isReadable($post)) {
+                if (is_null($post) || !empty($post->getModerateReason()) || !$this->isReadable($post, $audience)) {
                     return '';
                 }
 
@@ -126,7 +131,7 @@ class QuoteTwigExtension extends AbstractExtension
                     . ' '
                     . $this->translator->trans('forum.has_written', [], 'YosimitsoWorkingForumBundle')
                     . " :** \n"
-                    . '>'.$this->markdownQuote($this->expand((string) $post->getContent(), array_merge($ancestors, [$id]), $budget))
+                    . '>'.$this->markdownQuote($this->expand((string) $post->getContent(), array_merge($ancestors, [$id]), $budget, $audience))
                     . "\n\n";
             },
             $text
@@ -140,13 +145,29 @@ class QuoteTwigExtension extends AbstractExtension
      * its thread. Without it, quoting the id of a post from a restricted
      * subforum (moderators only, say) published its content to everyone who
      * could read the quoting thread.
+     *
+     * The guard answers for the current user. The email to a thread's
+     * subscribers is rendered in the request of whoever posted and read by
+     * somebody else, so there the author's access is not enough: a member could
+     * put [quote=<restricted post>] in a post of their own - hidden from them on
+     * the page - and receive its content by email as soon as a moderator quoted
+     * that post in a thread they follow. With an audience, a quote is shown only
+     * from the subforum of that thread, which its subscribers could open when
+     * they subscribed, or from a subforum without roles, open to every member.
      */
-    private function isReadable(Post $post): bool
+    private function isReadable(Post $post, ?Subforum $audience): bool
     {
         $thread = $post->getThread();
         $subforum = is_object($thread) ? $thread->getSubforum() : null;
 
-        return is_object($subforum) && $this->authorizationGuard->hasSubforumAccess($subforum);
+        if (!is_object($subforum) || !$this->authorizationGuard->hasSubforumAccess($subforum)) {
+            return false;
+        }
+
+        return is_null($audience)
+            || $subforum === $audience
+            || (!is_null($subforum->getId()) && $subforum->getId() === $audience->getId())
+            || !$subforum->hasAllowedRoles();
     }
 
     /**

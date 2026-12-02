@@ -6,6 +6,10 @@ use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\EntityRepository;
 use PHPUnit\Framework\TestCase;
 use Symfony\Contracts\Translation\TranslatorInterface;
+use Twig\Environment;
+use Twig\Loader\FilesystemLoader;
+use Twig\TwigFilter;
+use Twig\TwigFunction;
 use Yosimitso\WorkingForumBundle\Entity\Post;
 use Yosimitso\WorkingForumBundle\Entity\Subforum;
 use Yosimitso\WorkingForumBundle\Entity\Thread;
@@ -30,7 +34,7 @@ class QuoteTwigExtensionTest extends TestCase
     protected function setUp(): void
     {
         $this->public = (new Subforum())->setName('public');
-        $this->restricted = (new Subforum())->setName('moderators');
+        $this->restricted = (new Subforum())->setName('moderators')->setAllowedRoles(['ROLE_MODERATOR']);
     }
 
     public function testAReadablePostIsQuotedWithItsAuthor()
@@ -195,23 +199,105 @@ class QuoteTwigExtensionTest extends TestCase
         $this->assertStringContainsString('&lt;img src=x onerror=alert(1)&gt;', $quoted);
     }
 
-    private function post(int $id, string $username, string $content, Subforum $subforum): Post
+    /**
+     * A notification email is rendered once, in the request of whoever posted,
+     * and read by the subscribers: the guard answers for the author. Mallory
+     * plants [quote=7] in a post of her own - hidden from her on the page - and
+     * waits for a moderator to quote that post in a thread she is subscribed to.
+     */
+    public function testANotificationLeavesOutWhatItsAuthorCanReadAndItsSubscribersMayNot()
+    {
+        $this->post(7, 'mod', 'moderators only', $this->restricted);
+        $this->post(8, 'mallory', 'nice thread [quote=7]', $this->public);
+        $moderator = $this->extension(true);
+
+        // On the page nothing is hidden from the moderator.
+        $this->assertStringContainsString('moderators only', $moderator->quote('[quote=8]'));
+
+        $emailed = $moderator->quote('I agree [quote=8], see also [quote=7]', $this->public);
+
+        $this->assertStringContainsString('nice thread', $emailed);
+        $this->assertStringNotContainsString('moderators only', $emailed);
+    }
+
+    /**
+     * The subscribers of a thread could open its subforum when they
+     * subscribed, and every member can open a subforum without roles.
+     */
+    public function testANotificationKeepsQuotesFromItsOwnSubforumAndFromOpenOnes()
+    {
+        $staff = (new Subforum())->setName('staff')->setAllowedRoles(['ROLE_ADMIN']);
+        $this->post(7, 'mod', 'moderators only', $this->restricted);
+        $this->post(1, 'alice', 'open to all', $this->public);
+        $this->post(12, 'admin', 'staff only', $staff);
+
+        $emailed = $this->extension(true)->quote('[quote=7] [quote=1] [quote=12]', $this->restricted);
+
+        $this->assertStringContainsString('moderators only', $emailed);
+        $this->assertStringContainsString('open to all', $emailed);
+        $this->assertStringNotContainsString('staff only', $emailed);
+    }
+
+    /** The email is the one template rendered for readers other than the current user. */
+    public function testTheNotificationEmailQuotesForItsSubscribers()
+    {
+        $this->post(7, 'mod', 'moderators only', $this->restricted);
+        $this->post(8, 'mallory', 'nice thread [quote=7]', $this->public);
+
+        $thread = (new Thread())->setSubforum($this->public);
+        $reply = (new Post($this->user('mod'), $thread))->setContent('I agree [quote=8]');
+
+        $unchanged = static function ($text) {
+            return $text;
+        };
+        $twig = new Environment(new FilesystemLoader(__DIR__ . '/../../Resources/views'));
+        $twig->addExtension($this->extension(true));
+        foreach (['markdown', 'smiley', 'safe_url', 'trans'] as $filter) {
+            $twig->addFilter(new TwigFilter($filter, $unchanged));
+        }
+        $twig->addFunction(new TwigFunction('path', static function () {
+            return '#';
+        }));
+
+        $html = $twig->render('Email/notification_new_message_en.html.twig', [
+            'siteTitle' => 'forum',
+            'user' => $this->user('subscriber'),
+            'postUser' => $reply->getUser(),
+            'thread' => $thread,
+            'post' => $reply,
+        ]);
+
+        $this->assertStringContainsString('Hello subscriber', $html);
+        $this->assertStringContainsString('nice thread', $html);
+        $this->assertStringNotContainsString('moderators only', $html);
+    }
+
+    private function user(string $username): User
     {
         $user = $this->getMockBuilder(User::class)
             ->onlyMethods(['getUsername'])
             ->getMock();
         $user->method('getUsername')->willReturn($username);
 
+        return $user;
+    }
+
+    private function post(int $id, string $username, string $content, Subforum $subforum): Post
+    {
         $thread = new Thread();
         $thread->setSubforum($subforum);
 
-        $post = new Post($user, $thread);
+        $post = new Post($this->user($username), $thread);
         $post->setContent($content);
 
         return $this->posts[$id] = $post;
     }
 
-    private function extension(): QuoteTwigExtension
+    /**
+     * @param bool $readsEverything the current user is a moderator: no
+     *                              subforum is closed to them
+     */
+    private function extension(bool $readsEverything = false): QuoteTwigExtension
     {
         $repository = $this->createMock(EntityRepository::class);
         $repository->method('find')->willReturnCallback(function ($id) {
@@ -227,8 +313,8 @@ class QuoteTwigExtensionTest extends TestCase
         $translator->method('trans')->willReturn('has written');
 
         $guard = $this->createMock(AuthorizationGuardInterface::class);
-        $guard->method('hasSubforumAccess')->willReturnCallback(function (Subforum $subforum) {
-            return $subforum !== $this->restricted;
+        $guard->method('hasSubforumAccess')->willReturnCallback(function (Subforum $subforum) use ($readsEverything) {
+            return $readsEverything || $subforum !== $this->restricted;
         });
 
         return new QuoteTwigExtension($entityManager, $translator, $guard);

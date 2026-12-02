@@ -8,7 +8,9 @@
 </p>
 <hr />
 <p>
-    {{ post.content | quote | markdown | replace({'\n':'<br />'})| smiley | safe_url | raw }}
+    {# quote(thread.subforum): this is rendered in the author's request and read by the
+       subscribers, so a quote is only shown from this subforum or from one open to all. #}
+    {{ post.content | quote(thread.subforum) | markdown | replace({'\n':'<br />'})| smiley | safe_url | raw }}
 </p>
 <p>
     <a class="url" href="{{ path( 'workingforum_thread', {'forum': thread.subforum.forum.slug, 'subforum' : thread.subforum.slug, 'thread' : thread.slug}) }}">
