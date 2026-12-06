@@ -13,6 +13,7 @@
             <directory suffix="Test.php">./Tests/Entity</directory>
             <directory suffix="Test.php">./Tests/Event</directory>
             <directory suffix="Test.php">./Tests/Form</directory>
+            <directory suffix="Test.php">./Tests/DependencyInjection</directory>
         </testsuite>
         <testsuite name="scenario">
             <directory suffix="Test.php">./Tests/Scenario</directory>
