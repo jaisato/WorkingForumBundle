@@ -97,7 +97,8 @@ class AdminReportController extends BaseController
     {
         $this->assertActionTokenValid($request);
 
-        $reason = htmlentities($request->request->get('reason'));
+        // As typed: Post::setModerateReason() encodes it for storage.
+        $reason = (string) $request->request->get('reason');
         $id = (int)htmlentities($request->request->get('id'));
         $postId = (int)htmlentities($request->request->get('postId'));
         $banuser = (int)htmlentities($request->request->get('banuser'));
