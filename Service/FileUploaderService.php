@@ -81,9 +81,13 @@ class FileUploaderService
             $originalFilename = [];
             preg_match('/^([A-z0-9_-]+?)\.[A-z]+/', $fileSubmitted->getClientOriginalName(), $originalFilename);
             if (!isset($originalFilename[1])) { // FILENAME IS INVALID
+                // The name as sent, not $originalFilename: that is the (empty)
+                // array of matches, which the translator turned into "Array"
+                // with an "Array to string conversion" warning - in debug mode
+                // an exception, whose text the user got in place of this one.
                 throw new \Exception($this->translator->trans(
                     'forum.file_upload.error.invalid_filename',
-                    ['%filename%' => $originalFilename],
+                    ['%filename%' => (string) $fileSubmitted->getClientOriginalName()],
                     'YosimitsoWorkingForumBundle'
                 ));
             }
