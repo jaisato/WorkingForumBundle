@@ -26,8 +26,11 @@ class Subscription
     private int $id;
 
     /**
-     * @var ArrayCollection
-     * @ORM\ManyToOne(targetEntity="Yosimitso\WorkingForumBundle\Entity\Thread", inversedBy="post")
+     * inversedBy named Thread#post, the thread's posts, which is not this
+     * association's other side; Thread#subscriptions is.
+     *
+     * @var Thread
+     * @ORM\ManyToOne(targetEntity="Yosimitso\WorkingForumBundle\Entity\Thread", inversedBy="subscriptions")
      * @ORM\JoinColumn(name="thread_id", referencedColumnName="id", nullable=true)
      */
     private Thread $thread;

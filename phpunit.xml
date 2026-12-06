@@ -10,6 +10,7 @@
             <directory suffix="Test.php">./Tests/Repository</directory>
             <directory suffix="Test.php">./Tests/Security</directory>
             <directory suffix="Test.php">./Tests/Twig</directory>
+            <directory suffix="Test.php">./Tests/Entity</directory>
         </testsuite>
         <testsuite name="scenario">
             <directory suffix="Test.php">./Tests/Scenario</directory>
