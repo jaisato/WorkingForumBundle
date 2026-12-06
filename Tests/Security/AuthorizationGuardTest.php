@@ -212,6 +212,60 @@ class AuthorizationGuardTest extends TestCase
         $this->assertTrue($testedClass->hasSubforumAccess($membersOnly));
     }
 
+    /**
+     * A blank first entry - what " , ROLE_ADMIN" in the admin form stored - is
+     * not "no roles": only the first entry used to be read, so the subforum
+     * was open to everyone.
+     *
+     * @dataProvider rolesWithBlankEntries
+     */
+    public function testARoleAfterABlankEntryStillRestrictsTheSubforum(array $allowedRoles)
+    {
+        $subforum = $this->getMockRestrictedSubforum($allowedRoles);
+
+        $this->assertTrue($subforum->hasAllowedRoles());
+
+        $testedClass = $this->getTestedClass($this->getMockClassicUser(), true);
+        $this->assertFalse($testedClass->hasSubforumAccess($subforum));
+        $this->assertSame('message.error.restricted_access', $testedClass->getErrorMessage());
+
+        $this->assertFalse($this->getTestedClass($this->getMockAnonymousUser(), true)->hasSubforumAccess($subforum));
+        $this->assertTrue($this->getTestedClass($this->getMockAdminUser(), true)->hasSubforumAccess($subforum));
+    }
+
+    public function rolesWithBlankEntries(): array
+    {
+        return [
+            'blank first' => [['', 'ROLE_ADMIN']],
+            'spaces first' => [['  ', 'ROLE_ADMIN']],
+            'several blanks first' => [['', '', 'ROLE_MODERATOR', 'ROLE_ADMIN']],
+        ];
+    }
+
+    /**
+     * @dataProvider noRoles
+     */
+    public function testASubforumWithoutRolesStaysOpen($allowedRoles)
+    {
+        $subforum = $this->getMockPublicSubforum();
+        if (!is_null($allowedRoles)) {
+            $subforum->setAllowedRoles($allowedRoles);
+        }
+
+        $this->assertFalse($subforum->hasAllowedRoles());
+        $this->assertTrue($this->getTestedClass($this->getMockClassicUser(), true)->hasSubforumAccess($subforum));
+    }
+
+    public function noRoles(): array
+    {
+        return [
+            'new subforum' => [null],
+            'empty list' => [[]],
+            'one blank entry, as an empty admin field stored it' => [['']],
+            'blank entries only' => [['', ' ']],
+        ];
+    }
+
     public function testFilterForumAccessRemovesTheSubforumsAnAnonymousReaderCannotSee()
     {
         $forum = (new Forum())->setName('forumName');

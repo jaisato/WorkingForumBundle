@@ -2,7 +2,7 @@
 
 namespace Yosimitso\WorkingForumBundle\Event;
 
-use Doctrine\ORM\EntityManager;
+use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Event\LifecycleEventArgs;
 use Symfony\Contracts\Translation\TranslatorInterface;
 use Yosimitso\WorkingForumBundle\Entity\Subscription;
@@ -18,7 +18,7 @@ class PostEvent
 {
     private int $floodLimit;
     private TranslatorInterface $translator;
-    private EntityManager $em;
+    private EntityManagerInterface $em;
     private SubscriptionService $subscriptionService;
     private array $paramSubscription;
 
@@ -67,6 +67,13 @@ class PostEvent
         if (!$entity instanceof Post) {
             return;
         }
+
+        // addSubscription() works with this. It used to be set only in
+        // prePersist(), and there only when flood protection is on, so with
+        // post_flood_sec: 0 ticking "subscribe" on a post or a new thread hit an
+        // uninitialised property - an Error, not an Exception, so the
+        // controller's catch let it through as a 500 and the post was lost.
+        $this->em = $args->getEntityManager();
 
         if ($this->paramSubscription['enable']) {
             $this->subscriptionService->notifySubscriptions($entity);

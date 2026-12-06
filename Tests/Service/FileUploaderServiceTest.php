@@ -113,6 +113,37 @@ class FileUploaderServiceTest extends WebTestCase
     }
 
 
+    /**
+     * The message names the file as it was sent. It was given the empty array
+     * of regex matches instead, which the translator printed as "Array" with an
+     * "Array to string conversion" warning - an exception where the debug error
+     * handler turns warnings into exceptions, and its text is what the user saw.
+     */
+    public function testTheInvalidNameMessageNamesTheFileSent()
+    {
+        $config = [
+            'enable' => true,
+            'max_size_ko' => 10000,
+            'accepted_format' => ['image/jpeg'],
+            'preview_file' => true
+        ];
+        $file = $this->getFileMock('/tmp/php6BA8.tmp', 'mi foto.jpg', 'image/jpeg');
+
+        $translator = $this->getMockBuilder(Translator::class)
+            ->disableOriginalConstructor()
+            ->setMethods(['trans'])
+            ->getMock();
+        $translator->expects($this->once())
+            ->method('trans')
+            ->with('forum.file_upload.error.invalid_filename', ['%filename%' => 'mi foto.jpg'], 'YosimitsoWorkingForumBundle')
+            ->willReturn('Your filename is invalid : mi foto.jpg');
+
+        $this->expectException(\Exception::class);
+        $this->expectExceptionMessage('Your filename is invalid : mi foto.jpg');
+
+        (new FileUploaderService($this->em, $config, $translator))->upload([$file], $this->post);
+    }
+
     private function getFileMock($path, $originalName, $mimeType, $size = 629489)
     {
         $file = $this->getMockBuilder(UploadedFile::class)

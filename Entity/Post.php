@@ -281,7 +281,13 @@ class Post
      */
     public function getModerateReason()
     {
-        return $this->moderateReason;
+        // The text as the moderator wrote it; the templates escape it. It is
+        // stored HTML-encoded (see setModerateReason()) and used to come out
+        // that way, so Twig escaped it a second time and "Publicación
+        // duplicada" was shown as "Publicaci&oacute;n duplicada".
+        return is_null($this->moderateReason)
+            ? null
+            : html_entity_decode($this->moderateReason, ENT_QUOTES | ENT_HTML401, 'UTF-8');
     }
 
     /**
@@ -291,7 +297,12 @@ class Post
      */
     public function setModerateReason($moderateReason)
     {
-        $this->moderateReason = $moderateReason;
+        // HTML-encoded, as the report controller has always stored it, so the
+        // reasons already in the database and the new ones read back the same
+        // way, like the post's content.
+        $this->moderateReason = is_null($moderateReason)
+            ? null
+            : htmlentities((string) $moderateReason, ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML401, 'UTF-8');
 
         return $this;
     }

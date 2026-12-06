@@ -3,6 +3,7 @@
 namespace Yosimitso\WorkingForumBundle\Entity;
 
 use Doctrine\Common\Collections\ArrayCollection;
+use Doctrine\Common\Collections\Collection;
 use Doctrine\ORM\Mapping as ORM;
 use Symfony\Component\Validator\Constraints as Assert;
 
@@ -124,6 +125,19 @@ class Thread
     private $pin;
 
     /**
+     * Mapped so that removing the thread removes its subscriptions too.
+     * workingforum_subscription.thread_id references the thread (ON DELETE
+     * RESTRICT) and nothing deleted those rows, so deleting a thread somebody
+     * had subscribed to - or a subforum or forum holding one - failed on that
+     * foreign key with a 500. This side adds no column: the schema is unchanged.
+     *
+     * @ORM\OneToMany(targetEntity="Yosimitso\WorkingForumBundle\Entity\Subscription", mappedBy="thread", cascade={"remove"})
+     *
+     * @var Collection
+     */
+    private $subscriptions;
+
+    /**
      * Get id
      *
      * @return integer
@@ -136,6 +150,7 @@ class Thread
     public function __construct(UserInterface $user = null, Subforum $subforum = null, Post $post = null)
     {
         $this->post = new ArrayCollection;
+        $this->subscriptions = new ArrayCollection;
         $this->setLastReplyDate(new \DateTime)
             ->setCdate(new \DateTime)
             ->setNbReplies(1) // A THREAD MUST HAVE AT LEAST 1 POST

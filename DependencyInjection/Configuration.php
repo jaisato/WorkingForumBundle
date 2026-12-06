@@ -45,10 +45,17 @@ class Configuration implements ConfigurationInterface
                     ->defaultValue('d/m/Y')
                     ->cannotBeEmpty()
                     ->validate()
+                        // date() accepts any string, so what a format can get wrong
+                        // is showing nothing of the date: two dates that differ in
+                        // every field come out the same. This test was inverted:
+                        // it parsed '1920-01-02' with the format and refused the
+                        // format when that worked, which only 'Y-m-d' does - the
+                        // ISO format was rejected and anything else, nonsense
+                        // included, accepted.
                         ->ifTrue(function ($format) {
-                            $date = '1920-01-02';
-                            $d = \DateTime::createFromFormat($format, $date);
-                            return $d && $d->format($format) === $date;
+                            return !is_string($format)
+                                || (new \DateTime('1920-01-02 03:04:05'))->format($format)
+                                    === (new \DateTime('1987-11-25 16:17:18'))->format($format);
                         })
                         ->thenInvalid('WorkingForum Bundle : the "date_format" parameters must be a valid date format, please see available constants on : https://www.php.net/manual/en/function.date.php')
                     ->end()
