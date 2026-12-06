@@ -3,6 +3,7 @@
 namespace Yosimitso\WorkingForumBundle\Entity;
 
 use Doctrine\Common\Collections\ArrayCollection;
+use Doctrine\Common\Collections\Collection;
 use Doctrine\ORM\Mapping as ORM;
 use Yosimitso\WorkingForumBundle\Util\Slugify;
 use Symfony\Component\Validator\Constraints as Assert;
@@ -347,9 +348,16 @@ class Subforum
      */
     public function hasAllowedRoles()
     {
-        // Check if there is one or more allowed role and is not an empty one
-        if (!is_null($this->allowedRoles) && count($this->allowedRoles) >= 1 && !empty($this->allowedRoles[0])) {
-            return true;
+        // Any role that is not blank restricts the subforum. Only the first
+        // entry used to be looked at, so " , ROLE_ADMIN" typed in the admin form
+        // - stored as ['', 'ROLE_ADMIN'] - left the subforum open to every
+        // reader while the form went on showing the role.
+        $roles = $this->allowedRoles instanceof Collection ? $this->allowedRoles->toArray() : (array) $this->allowedRoles;
+
+        foreach ($roles as $role) {
+            if (is_string($role) && trim($role) !== '') {
+                return true;
+            }
         }
 
         return false;

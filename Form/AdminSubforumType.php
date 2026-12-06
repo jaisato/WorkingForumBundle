@@ -56,7 +56,15 @@ class AdminSubforumType extends AbstractType
                             }
                         },
                         function ($rolesAsString) {
-                            return explode(',',str_replace(' ','',$rolesAsString));
+                            // Blank entries are dropped: a stray comma ("ROLE_A,,ROLE_B",
+                            // " , ROLE_A") stored an empty role, and an empty field one
+                            // empty role instead of none.
+                            return array_values(array_filter(
+                                explode(',', str_replace(' ', '', (string) $rolesAsString)),
+                                function ($role) {
+                                    return $role !== '';
+                                }
+                            ));
                         }
                         ))
         ;
